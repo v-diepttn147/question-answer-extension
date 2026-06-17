@@ -1,0 +1,81 @@
+# Practice Quiz Helper
+
+A small Chrome extension that reads quiz questions from supported pages, searches a local CSV answer bank, highlights the best answers, and automatically copies the top answer to the clipboard.
+
+## Features
+
+- Auto-detects quiz questions from AhaSlides pages.
+- Falls back through several selectors and page blocks when class names change.
+- Searches `answer-bank.csv` locally, without a server.
+- Shows the top 3 closest answer matches.
+- Makes answers visually prominent in the popup.
+- Automatically copies the top answer to the clipboard.
+- Allows manual question input when auto-detection is unavailable.
+
+## Supported Pages
+
+The extension is configured for:
+
+- `https://*.ahaslides.com/*`
+- `https://ahaslides.com/*`
+- `https://*.ahaslides.eu/*`
+- `https://ahaslides.eu/*`
+- `http://localhost/*`
+- `http://127.0.0.1/*`
+
+Update `manifest.json` if you need to support another quiz host.
+
+## Install In Chrome
+
+1. Open Chrome and go to `chrome://extensions`.
+2. Enable **Developer mode**.
+3. Click **Load unpacked**.
+4. Select this project folder.
+5. Open or reload the quiz page.
+6. Click the extension icon.
+
+After changing `manifest.json`, always reload the extension from `chrome://extensions`, then reload the quiz page.
+
+## Usage
+
+1. Open a supported quiz page.
+2. Click the extension icon.
+3. The detected question should appear in the text area.
+4. The extension searches `answer-bank.csv`.
+5. The top answer is highlighted and copied to the clipboard automatically.
+
+If no question is detected, paste or type the question manually and click **Find Answer**.
+
+## CSV Format
+
+The extension expects `answer-bank.csv` to include at least these columns:
+
+```csv
+question,answer
+"Question text","Answer text"
+```
+
+Extra columns are allowed. The current file includes columns such as `STT`, `question`, `Phân nhóm câu hỏi`, `Phân loại PnL`, and `answer`.
+
+## Project Files
+
+- `manifest.json`: Chrome extension configuration, permissions, and supported URL matches.
+- `content.js`: Runs on quiz pages, detects the current question, and stores it in Chrome storage.
+- `popup.html`: Popup UI and styles.
+- `popup.js`: Loads the CSV, searches answers, renders results, and copies the top answer.
+- `answer-bank.csv`: Local question and answer database.
+
+## Troubleshooting
+
+If the popup says no question was detected:
+
+1. Reload the extension in `chrome://extensions`.
+2. Reload the quiz page.
+3. Make sure the page URL matches one of the patterns in `manifest.json`.
+4. Open the popup again.
+
+If Chrome shows a clipboard warning, reload the extension after confirming `clipboardWrite` is present in `manifest.json`.
+
+## Notes
+
+Chrome extension popups close automatically when they lose focus. This is browser behavior and cannot be disabled from normal popup code.
