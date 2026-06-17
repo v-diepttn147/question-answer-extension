@@ -266,9 +266,10 @@ searchBtn.addEventListener("click", () => {
     .map(
       (m, index) => `
         <div class="answer">
-          <div><b>#${index + 1} Answer:</b> ${escapeHtml(m.answer)}</div>
-          <div><b>Score:</b> ${(m.score * 100).toFixed(1)}%</div>
-          <div><b>Matched question:</b> ${escapeHtml(m.question)}</div>
+          <div class="answer-rank">#${index + 1} Answer</div>
+          <div class="answer-value">${escapeHtml(m.answer)}</div>
+          <div class="answer-meta"><b>Score:</b> ${(m.score * 100).toFixed(1)}%</div>
+          <div class="matched-question"><b>Matched question:</b> ${escapeHtml(m.question)}</div>
         </div>
       `,
     )
