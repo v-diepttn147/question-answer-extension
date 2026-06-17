@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Practice Quiz Helper",
+  "version": "1.0.0",
+  "description": "Search a local CSV answer bank.",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Practice Quiz Helper"
+  }
+}
