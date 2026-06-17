@@ -274,7 +274,19 @@ searchBtn.addEventListener("click", () => {
       `,
     )
     .join("");
+
+  copyTopAnswer(matches[0].answer);
 });
+
+async function copyTopAnswer(answer) {
+  try {
+    await navigator.clipboard.writeText(answer);
+    questionStatusEl.textContent = "Top answer copied to clipboard.";
+  } catch (_error) {
+    questionStatusEl.textContent =
+      "Top answer found, but clipboard copy was blocked.";
+  }
+}
 
 let typingTimer = null;
 

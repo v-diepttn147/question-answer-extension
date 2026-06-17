@@ -5,6 +5,7 @@
   "description": "Read practice questions and search a local CSV answer bank.",
   "permissions": [
     "activeTab",
+    "clipboardWrite",
     "scripting",
     "storage"
   ],
