@@ -1,91 +1,138 @@
-let answerBank = [];
+(() => {
+if (window.__practiceQuizHelperCleanup) {
+  window.__practiceQuizHelperCleanup();
+}
+
 let lastQuestion = "";
 
-loadBank();
-createOverlay();
-observePage();
+function getQuestionText() {
+  const selectorQuestion = getQuestionFromSelectors();
 
-chrome.storage.onChanged.addListener((changes) => {
-  if (changes.answerBank) {
-    answerBank = changes.answerBank.newValue || [];
+  if (selectorQuestion) return selectorQuestion;
+
+  const blockQuestion = getQuestionFromBlocks();
+
+  if (blockQuestion) return blockQuestion;
+
+  return findLikelyQuestionText(document);
+}
+
+function getQuestionFromSelectors() {
+  for (const { selector, trustVisibility } of getQuestionSelectors()) {
+    for (const el of queryAll(selector)) {
+      const text = getElementText(el);
+
+      if (isLikelyQuestion(text) && (isVisible(el) || trustVisibility)) {
+        return text;
+      }
+    }
   }
-});
 
-async function loadBank() {
-  const result = await chrome.storage.local.get("answerBank");
-  answerBank = result.answerBank || [];
+  return "";
 }
 
-function observePage() {
-  const observer = new MutationObserver(() => {
-    debounce(scanQuestion, 150);
-  });
-
-  observer.observe(document.body, {
-    childList: true,
-    subtree: true,
-    characterData: true
-  });
-
-  scanQuestion();
+function getQuestionSelectors() {
+  return [
+    { selector: "h2.slide-title-style p", trustVisibility: true },
+    { selector: "h2.slide-title-style", trustVisibility: true },
+    { selector: ".content-presentation h1", trustVisibility: true },
+    { selector: ".content-presentation h2 p", trustVisibility: true },
+    { selector: ".content-presentation h2", trustVisibility: true },
+    { selector: "[data-testid*='question']", trustVisibility: false },
+    { selector: "[data-testid*='Question']", trustVisibility: false },
+    { selector: "[aria-label*='question']", trustVisibility: false },
+    { selector: "[aria-label*='Question']", trustVisibility: false },
+    { selector: "[class*='question']", trustVisibility: false },
+    { selector: "[class*='Question']", trustVisibility: false },
+    { selector: "[class*='quiz'] h1", trustVisibility: false },
+    { selector: "[class*='quiz'] h2", trustVisibility: false },
+    { selector: "[class*='Quiz'] h1", trustVisibility: false },
+    { selector: "[class*='Quiz'] h2", trustVisibility: false },
+    { selector: "[class*='slide'] h1", trustVisibility: false },
+    { selector: "[class*='slide'] h2", trustVisibility: false },
+    { selector: "[class*='Slide'] h1", trustVisibility: false },
+    { selector: "[class*='Slide'] h2", trustVisibility: false },
+    { selector: "[role='heading']", trustVisibility: false },
+    { selector: "h1", trustVisibility: false },
+    { selector: "h2", trustVisibility: false },
+  ];
 }
 
-let debounceTimer = null;
+function getQuestionFromBlocks() {
+  for (const root of getQuestionRoots()) {
+    const question = findLikelyQuestionText(root);
 
-function debounce(fn, delay) {
-  clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(fn, delay);
+    if (question) return question;
+  }
+
+  return "";
 }
 
-function scanQuestion() {
-  const questionText = findLikelyQuestionText();
+function getQuestionRoots() {
+  const roots = [];
+  const selectors = [
+    ".content-presentation",
+    "[class*='presentation']",
+    "[class*='Presentation']",
+    "[class*='quiz']",
+    "[class*='Quiz']",
+    "[class*='slide']",
+    "[class*='Slide']",
+    "[data-testid*='audience']",
+    "[data-testid*='Audience']",
+    "#app",
+  ];
 
-  if (!questionText || questionText === lastQuestion) return;
+  for (const selector of selectors) {
+    roots.push(...queryAll(selector));
+  }
 
-  lastQuestion = questionText;
+  roots.push(document.body);
 
-  const matches = findBestMatches(questionText, answerBank, 3);
-  updateOverlay(questionText, matches);
+  return roots.filter(Boolean).filter((root, index, all) => all.indexOf(root) === index);
 }
 
-function findLikelyQuestionText() {
-  const candidates = [];
+function queryAll(selector, root = document) {
+  try {
+    return Array.from(root.querySelectorAll(selector));
+  } catch (error) {
+    console.warn("[Quiz Helper] Ignoring selector:", selector, error);
+    return [];
+  }
+}
 
-  const elements = Array.from(
-    document.querySelectorAll("h1, h2, h3, p, div, span")
+function isLikelyQuestion(text) {
+  if (!text) return false;
+  if (text.length < 5) return false;
+  if (text.length > 900) return false;
+
+  const ignoredTexts = [
+    "submit",
+    "correct answer",
+    "time's up",
+    "type your answer",
+  ];
+
+  return !ignoredTexts.some((ignored) => text.toLowerCase().includes(ignored));
+}
+
+function cleanText(text) {
+  return String(text).replace(/\s+/g, " ").trim();
+}
+
+function getElementText(el) {
+  const directText = cleanText(
+    Array.from(el.childNodes)
+      .filter((node) => node.nodeType === Node.TEXT_NODE)
+      .map((node) => node.textContent)
+      .join(" "),
   );
 
-  for (const el of elements) {
-    const text = cleanText(el.innerText || "");
-
-    if (!text) continue;
-    if (text.length < 8) continue;
-    if (text.length > 350) continue;
-    if (!isVisible(el)) continue;
-
-    const rect = el.getBoundingClientRect();
-
-    candidates.push({
-      text,
-      score: scoreQuestionCandidate(text, rect)
-    });
+  if (directText && directText.length <= 900) {
+    return directText;
   }
 
-  candidates.sort((a, b) => b.score - a.score);
-
-  return candidates[0]?.text || "";
-}
-
-function scoreQuestionCandidate(text, rect) {
-  let score = 0;
-
-  if (text.includes("?")) score += 20;
-  if (/^(what|which|who|where|when|why|how)\b/i.test(text)) score += 15;
-  if (rect.top > 40 && rect.top < window.innerHeight * 0.75) score += 10;
-  if (rect.width > 200) score += 5;
-  if (text.length >= 20 && text.length <= 180) score += 10;
-
-  return score;
+  return cleanText(el.innerText || el.textContent || "");
 }
 
 function isVisible(el) {
@@ -100,181 +147,113 @@ function isVisible(el) {
   );
 }
 
-function findBestMatches(question, bank, limit = 3) {
-  return bank
-    .map((item) => {
-      const score = fuzzyScore(question, item.question);
+function findLikelyQuestionText(root) {
+  const candidates = [];
+  const elements = queryAll("h1, h2, h3, p, div, span, [role='heading']", root);
 
-      return {
-        question: item.question,
-        answer: item.answer,
-        score
-      };
-    })
-    .filter((item) => item.score > 0.25)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit);
-}
+  for (const el of elements) {
+    if (!isVisible(el)) continue;
+    if (isNoisyElement(el)) continue;
 
-function fuzzyScore(a, b) {
-  const na = normalize(a);
-  const nb = normalize(b);
+    const text = getElementText(el);
 
-  if (!na || !nb) return 0;
+    if (!isLikelyQuestion(text)) continue;
 
-  const tokenScore = tokenJaccardScore(na, nb);
-  const partialScore = partialContainScore(na, nb);
-  const editScore = normalizedEditSimilarity(na, nb);
-
-  return tokenScore * 0.55 + partialScore * 0.25 + editScore * 0.2;
-}
-
-function normalize(text) {
-  return text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .replace(/[^\p{L}\p{N}\s]/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function tokenJaccardScore(a, b) {
-  const tokensA = new Set(a.split(" ").filter(Boolean));
-  const tokensB = new Set(b.split(" ").filter(Boolean));
-
-  const intersection = [...tokensA].filter((t) => tokensB.has(t)).length;
-  const union = new Set([...tokensA, ...tokensB]).size;
-
-  return union === 0 ? 0 : intersection / union;
-}
-
-function partialContainScore(a, b) {
-  if (a.includes(b) || b.includes(a)) return 1;
-
-  const shortText = a.length < b.length ? a : b;
-  const longText = a.length < b.length ? b : a;
-
-  const shortTokens = shortText.split(" ");
-  const longTokens = new Set(longText.split(" "));
-
-  const matched = shortTokens.filter((t) => longTokens.has(t)).length;
-
-  return shortTokens.length === 0 ? 0 : matched / shortTokens.length;
-}
-
-function normalizedEditSimilarity(a, b) {
-  const maxLen = Math.max(a.length, b.length);
-
-  if (maxLen === 0) return 1;
-
-  const distance = levenshteinDistance(a, b);
-
-  return 1 - distance / maxLen;
-}
-
-function levenshteinDistance(a, b) {
-  const dp = Array.from({ length: a.length + 1 }, () =>
-    Array(b.length + 1).fill(0)
-  );
-
-  for (let i = 0; i <= a.length; i++) dp[i][0] = i;
-  for (let j = 0; j <= b.length; j++) dp[0][j] = j;
-
-  for (let i = 1; i <= a.length; i++) {
-    for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-
-      dp[i][j] = Math.min(
-        dp[i - 1][j] + 1,
-        dp[i][j - 1] + 1,
-        dp[i - 1][j - 1] + cost
-      );
-    }
+    candidates.push({
+      text,
+      score: scoreQuestionCandidate(text, el.getBoundingClientRect()),
+    });
   }
 
-  return dp[a.length][b.length];
+  candidates.sort((a, b) => b.score - a.score);
+
+  return candidates[0]?.text || "";
 }
 
-function cleanText(text) {
-  return text.replace(/\s+/g, " ").trim();
+function isNoisyElement(el) {
+  const text = cleanText(el.innerText || el.textContent || "");
+
+  if (!text) return true;
+  if (text.length > 1200) return true;
+  if (el.querySelectorAll("img, svg, button, input, textarea").length > 5) return true;
+
+  return false;
 }
 
-function createOverlay() {
-  const overlay = document.createElement("div");
+function scoreQuestionCandidate(text, rect) {
+  let score = 0;
+  const lowerText = text.toLowerCase();
 
-  overlay.id = "practice-quiz-helper-overlay";
-  overlay.style.position = "fixed";
-  overlay.style.right = "16px";
-  overlay.style.bottom = "16px";
-  overlay.style.zIndex = "999999";
-  overlay.style.width = "360px";
-  overlay.style.maxHeight = "420px";
-  overlay.style.overflowY = "auto";
-  overlay.style.background = "white";
-  overlay.style.color = "black";
-  overlay.style.border = "1px solid #ccc";
-  overlay.style.borderRadius = "10px";
-  overlay.style.boxShadow = "0 4px 16px rgba(0,0,0,0.25)";
-  overlay.style.padding = "12px";
-  overlay.style.fontFamily = "Arial, sans-serif";
-  overlay.style.fontSize = "14px";
+  if (text.includes("?")) score += 20;
+  if (text.includes("？")) score += 20;
+  if (/^(what|which|who|where|when|why|how)\b/i.test(text)) score += 15;
+  if (/(^|\s)(gì|nào|ai|đâu|khi nào|tại sao|vì sao|bao nhiêu)(\?|$)/i.test(lowerText)) {
+    score += 15;
+  }
+  if (rect.top >= 0 && rect.top < window.innerHeight * 0.75) score += 10;
+  if (rect.width > 200) score += 5;
+  if (text.length >= 20 && text.length <= 220) score += 10;
 
-  overlay.innerHTML = `
-    <strong>Practice Quiz Helper</strong>
-    <div id="pqh-content" style="margin-top: 8px;">
-      Waiting for question...
-    </div>
-  `;
-
-  document.body.appendChild(overlay);
+  return score;
 }
 
-function updateOverlay(questionText, matches) {
-  const content = document.getElementById("pqh-content");
+function scanQuestion() {
+  const question = getQuestionText();
 
-  if (!content) return;
+  if (!question || question === lastQuestion) return;
 
-  if (!answerBank.length) {
-    content.innerHTML = `No answer bank loaded. Upload CSV from the extension popup.`;
+  lastQuestion = question;
+
+  chrome.storage.local.set({
+    currentQuestion: question,
+    currentQuestionSource: "auto",
+    currentQuestionUrl: window.location.href,
+    currentQuestionUpdatedAt: Date.now(),
+  });
+
+  console.log("[Quiz Helper] Detected question:", question);
+}
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type !== "GET_QUESTION") return false;
+
+  const question = getQuestionText();
+
+  if (question) {
+    lastQuestion = question;
+  }
+
+  sendResponse({ question });
+  return false;
+});
+
+let observer = null;
+let scanTimer = null;
+
+function startScanning() {
+  if (!document.body) {
+    window.setTimeout(startScanning, 100);
     return;
   }
 
-  if (!matches.length) {
-    content.innerHTML = `
-      <div><b>Detected:</b> ${escapeHtml(questionText)}</div>
-      <hr />
-      <div>No close match found.</div>
-    `;
-    return;
-  }
+  observer = new MutationObserver(() => {
+    scanQuestion();
+  });
 
-  content.innerHTML = `
-    <div><b>Detected:</b> ${escapeHtml(questionText)}</div>
-    <hr />
-    ${matches
-      .map(
-        (m) => `
-          <div style="margin-bottom: 10px;">
-            <div><b>Answer:</b> ${escapeHtml(m.answer)}</div>
-            <div style="font-size: 12px; opacity: 0.75;">
-              Score: ${(m.score * 100).toFixed(1)}%
-            </div>
-            <div style="font-size: 12px; opacity: 0.75;">
-              Matched Q: ${escapeHtml(m.question)}
-            </div>
-          </div>
-        `
-      )
-      .join("")}
-  `;
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+
+  scanQuestion();
+  scanTimer = window.setInterval(scanQuestion, 1000);
 }
 
-function escapeHtml(text) {
-  return String(text)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-}
+window.__practiceQuizHelperCleanup = () => {
+  if (observer) observer.disconnect();
+  if (scanTimer) window.clearInterval(scanTimer);
+};
+
+startScanning();
+})();
