@@ -25,9 +25,16 @@
 
       button {
         width: 100%;
-        margin: 10px 0;
+        margin: 10px 0 0;
         padding: 8px;
         cursor: pointer;
+      }
+
+      .secondary-button {
+        margin-top: 8px;
+        border: 1px solid #b8c7dc;
+        border-radius: 4px;
+        background: #fff;
       }
 
       .answer {
@@ -79,6 +86,7 @@
     ></textarea>
 
     <button id="searchBtn">Find Answer</button>
+    <button id="ocrRegionBtn" class="secondary-button">Select Image Region for OCR</button>
 
     <div id="result"></div>
 

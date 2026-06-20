@@ -228,6 +228,22 @@ function scanQuestion() {
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "START_REGION_OCR") {
+    startRegionSelection();
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (message?.type === "OCR_REGION_RESULT") {
+    showOcrToast(
+      message.ok
+        ? "OCR complete. Open the extension popup for the answer."
+        : message.error || "OCR failed.",
+    );
+    sendResponse({ ok: true });
+    return false;
+  }
+
   if (message?.type !== "GET_QUESTION") return false;
 
   const question = getQuestionText();
@@ -239,6 +255,184 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   sendResponse({ question });
   return false;
 });
+
+let regionOverlay = null;
+let regionBox = null;
+let regionToast = null;
+let regionStart = null;
+
+function startRegionSelection() {
+  stopRegionSelection();
+
+  regionOverlay = document.createElement("div");
+  regionOverlay.style.cssText = [
+    "position: fixed",
+    "inset: 0",
+    "z-index: 2147483647",
+    "cursor: crosshair",
+    "background: rgba(15, 23, 42, 0.12)",
+    "user-select: none",
+  ].join(";");
+
+  regionBox = document.createElement("div");
+  regionBox.style.cssText = [
+    "position: fixed",
+    "display: none",
+    "border: 2px solid #1677ff",
+    "background: rgba(22, 119, 255, 0.16)",
+    "box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.18)",
+    "pointer-events: none",
+  ].join(";");
+
+  const hint = document.createElement("div");
+  hint.textContent = "Drag around the image question. Press Esc to cancel.";
+  hint.style.cssText = [
+    "position: fixed",
+    "top: 16px",
+    "left: 50%",
+    "transform: translateX(-50%)",
+    "padding: 8px 12px",
+    "border-radius: 6px",
+    "background: #111827",
+    "color: #fff",
+    "font: 13px/1.4 Arial, sans-serif",
+    "box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2)",
+    "pointer-events: none",
+  ].join(";");
+
+  regionOverlay.append(regionBox, hint);
+  document.documentElement.appendChild(regionOverlay);
+  document.addEventListener("keydown", handleRegionKeydown, true);
+  regionOverlay.addEventListener("mousedown", handleRegionMouseDown);
+}
+
+function stopRegionSelection() {
+  document.removeEventListener("keydown", handleRegionKeydown, true);
+
+  if (regionOverlay) {
+    regionOverlay.remove();
+  }
+
+  regionOverlay = null;
+  regionBox = null;
+  regionStart = null;
+}
+
+function handleRegionKeydown(event) {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    stopRegionSelection();
+    showOcrToast("OCR selection cancelled.");
+  }
+}
+
+function handleRegionMouseDown(event) {
+  event.preventDefault();
+
+  regionStart = {
+    x: event.clientX,
+    y: event.clientY,
+  };
+
+  updateRegionBox(regionStart.x, regionStart.y, regionStart.x, regionStart.y);
+  regionOverlay.addEventListener("mousemove", handleRegionMouseMove);
+  regionOverlay.addEventListener("mouseup", handleRegionMouseUp, { once: true });
+}
+
+function handleRegionMouseMove(event) {
+  event.preventDefault();
+  updateRegionBox(regionStart.x, regionStart.y, event.clientX, event.clientY);
+}
+
+function handleRegionMouseUp(event) {
+  event.preventDefault();
+  regionOverlay.removeEventListener("mousemove", handleRegionMouseMove);
+
+  const rect = getNormalizedRect(regionStart.x, regionStart.y, event.clientX, event.clientY);
+  stopRegionSelection();
+
+  if (rect.width < 8 || rect.height < 8) {
+    showOcrToast("Selected region is too small.");
+    return;
+  }
+
+  showOcrToast("OCR processing selected region...");
+
+  chrome.runtime.sendMessage(
+    {
+      type: "OCR_REGION_SELECTED",
+      rect,
+      viewport: {
+        width: window.innerWidth,
+        height: window.innerHeight,
+      },
+    },
+    (response) => {
+      if (chrome.runtime.lastError) {
+        showOcrToast(chrome.runtime.lastError.message);
+        return;
+      }
+
+      if (!response?.ok) {
+        showOcrToast(response?.error || "OCR failed.");
+      }
+    },
+  );
+}
+
+function updateRegionBox(startX, startY, endX, endY) {
+  const rect = getNormalizedRect(startX, startY, endX, endY);
+
+  regionBox.style.display = "block";
+  regionBox.style.left = `${rect.left}px`;
+  regionBox.style.top = `${rect.top}px`;
+  regionBox.style.width = `${rect.width}px`;
+  regionBox.style.height = `${rect.height}px`;
+}
+
+function getNormalizedRect(startX, startY, endX, endY) {
+  const left = Math.max(0, Math.min(startX, endX));
+  const top = Math.max(0, Math.min(startY, endY));
+  const right = Math.min(window.innerWidth, Math.max(startX, endX));
+  const bottom = Math.min(window.innerHeight, Math.max(startY, endY));
+
+  return {
+    left,
+    top,
+    width: Math.max(0, right - left),
+    height: Math.max(0, bottom - top),
+  };
+}
+
+function showOcrToast(message) {
+  if (regionToast) {
+    window.clearTimeout(regionToast.hideTimer);
+    regionToast.remove();
+  }
+
+  regionToast = document.createElement("div");
+  regionToast.textContent = message;
+  regionToast.style.cssText = [
+    "position: fixed",
+    "right: 16px",
+    "bottom: 16px",
+    "z-index: 2147483647",
+    "max-width: 320px",
+    "padding: 10px 12px",
+    "border-radius: 6px",
+    "background: #111827",
+    "color: #fff",
+    "font: 13px/1.4 Arial, sans-serif",
+    "box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24)",
+  ].join(";");
+
+  regionToast.hideTimer = window.setTimeout(() => {
+    regionToast?.remove();
+    regionToast = null;
+  }, 5000);
+
+  document.documentElement.appendChild(regionToast);
+}
 
 let observer = null;
 let scanTimer = null;

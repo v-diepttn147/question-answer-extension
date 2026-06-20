@@ -1,6 +1,7 @@
 const questionStatusEl = document.getElementById("questionStatus");
 const questionInput = document.getElementById("questionInput");
 const searchBtn = document.getElementById("searchBtn");
+const ocrRegionBtn = document.getElementById("ocrRegionBtn");
 const resultEl = document.getElementById("result");
 let answerBank = [];
 let manualInputActive = false;
@@ -34,7 +35,8 @@ async function loadDetectedQuestion() {
   const isFresh = Date.now() - updatedAt < 60_000;
 
   if (question && isFresh) {
-    setQuestion(question, "Question auto-detected from page.");
+    const source = result.currentQuestionSource === "ocr" ? "OCR" : "page";
+    setQuestion(question, `Question auto-detected from ${source}.`);
   } else {
     questionInput.value = "";
     questionStatusEl.textContent = error
@@ -249,6 +251,42 @@ searchBtn.addEventListener("click", () => {
   renderAnswerForQuestion(questionInput.value, { copyAnswer: true });
 });
 
+ocrRegionBtn.addEventListener("click", async () => {
+  manualInputActive = false;
+  questionStatusEl.textContent = "Select the image-question region on the page...";
+  resultEl.innerHTML = "";
+
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+
+  if (!tab?.id) {
+    questionStatusEl.textContent = "No active tab found.";
+    return;
+  }
+
+  try {
+    await ensureContentScript(tab);
+    await chrome.storage.local.set({
+      ocrStatus: "Drag around the image question on the page.",
+      ocrStatusUpdatedAt: Date.now(),
+    });
+    await chrome.tabs.sendMessage(tab.id, { type: "START_REGION_OCR" });
+    window.close();
+  } catch (error) {
+    questionStatusEl.textContent = getInjectionErrorMessage(tab, error);
+  }
+});
+
+async function ensureContentScript(tab) {
+  try {
+    await chrome.tabs.sendMessage(tab.id, { type: "GET_QUESTION" });
+  } catch (_error) {
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      files: ["content.js"],
+    });
+  }
+}
+
 function renderAnswerForQuestion(questionValue, { copyAnswer }) {
   const question = questionValue.trim();
 
@@ -323,11 +361,18 @@ questionInput.addEventListener("input", () => {
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName !== "local" || !changes.currentQuestion?.newValue) return;
-  if (manualInputActive) return;
+  if (areaName !== "local") return;
+
+  if (changes.ocrStatus?.newValue && !changes.currentQuestion?.newValue) {
+    questionStatusEl.textContent = changes.ocrStatus.newValue;
+  }
+
+  if (!changes.currentQuestion?.newValue) return;
+  if (manualInputActive && changes.currentQuestionSource?.newValue !== "ocr") return;
   if (changes.currentQuestion.newValue === lastRenderedQuestion) return;
 
-  setQuestion(changes.currentQuestion.newValue, "Question auto-detected from page.");
+  const source = changes.currentQuestionSource?.newValue === "ocr" ? "OCR" : "page";
+  setQuestion(changes.currentQuestion.newValue, `Question auto-detected from ${source}.`);
 });
 
 async function loadAnswerBank() {
