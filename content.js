@@ -18,17 +18,30 @@ function getQuestionText() {
 }
 
 function getQuestionFromSelectors() {
+  const candidates = [];
+
   for (const { selector, trustVisibility } of getQuestionSelectors()) {
     for (const el of queryAll(selector)) {
       const text = getElementText(el);
+      const visible = isVisible(el);
 
-      if (isLikelyQuestion(text) && (isVisible(el) || trustVisibility)) {
-        return text;
-      }
+      if (!isLikelyQuestion(text)) continue;
+      if (!visible && !trustVisibility) continue;
+
+      candidates.push({
+        text,
+        visible,
+        score: scoreQuestionCandidate(text, el.getBoundingClientRect()),
+      });
     }
   }
 
-  return "";
+  const visibleCandidates = candidates.filter((candidate) => candidate.visible);
+  const usableCandidates = visibleCandidates.length ? visibleCandidates : candidates;
+
+  usableCandidates.sort((a, b) => b.score - a.score);
+
+  return usableCandidates[0]?.text || "";
 }
 
 function getQuestionSelectors() {

@@ -1,6 +1,6 @@
 # Practice Quiz Helper
 
-A small Chrome extension that reads quiz questions from supported pages, searches a local CSV answer bank, highlights the best answers, and automatically copies the top answer to the clipboard.
+A small Chrome extension that reads quiz questions from supported pages, searches a local CSV answer bank, highlights the best answers, and copies the top answer to the clipboard when you run a manual search.
 
 ## Features
 
@@ -9,7 +9,7 @@ A small Chrome extension that reads quiz questions from supported pages, searche
 - Searches `answer-bank.csv` locally, without a server.
 - Shows the top 3 closest answer matches.
 - Makes answers visually prominent in the popup.
-- Automatically copies the top answer to the clipboard.
+- Copies the top answer to the clipboard after you click **Find Answer** or paste/type a manual question.
 - Allows manual question input when auto-detection is unavailable.
 
 ## Supported Pages
@@ -42,7 +42,7 @@ After changing `manifest.json`, always reload the extension from `chrome://exten
 2. Click the extension icon.
 3. The detected question should appear in the text area.
 4. The extension searches `answer-bank.csv`.
-5. The top answer is highlighted and copied to the clipboard automatically.
+5. The top answer is highlighted. Click **Find Answer** to copy it to the clipboard.
 
 If no question is detected, paste or type the question manually and click **Find Answer**.
 

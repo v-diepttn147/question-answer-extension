@@ -3,6 +3,8 @@ const questionInput = document.getElementById("questionInput");
 const searchBtn = document.getElementById("searchBtn");
 const resultEl = document.getElementById("result");
 let answerBank = [];
+let manualInputActive = false;
+let lastRenderedQuestion = "";
 
 init();
 
@@ -169,7 +171,7 @@ function extractQuestionFromPage() {
     for (const el of document.querySelectorAll(selector)) {
       const text = getText(el);
 
-      if (isLikelyQuestion(text)) return text;
+      if (isVisible(el) && isLikelyQuestion(text)) return text;
     }
   }
 
@@ -239,19 +241,26 @@ function getInjectionErrorMessage(tab, error) {
 function setQuestion(question, status) {
   questionInput.value = question;
   questionStatusEl.textContent = status;
-  searchBtn.click();
+  renderAnswerForQuestion(question, { copyAnswer: false });
 }
 
 searchBtn.addEventListener("click", () => {
-  const question = questionInput.value.trim();
+  manualInputActive = true;
+  renderAnswerForQuestion(questionInput.value, { copyAnswer: true });
+});
+
+function renderAnswerForQuestion(questionValue, { copyAnswer }) {
+  const question = questionValue.trim();
 
   if (!question) {
     resultEl.innerHTML = "Please paste or type a question.";
+    lastRenderedQuestion = "";
     return;
   }
 
   if (!answerBank.length) {
     resultEl.innerHTML = "Answer bank could not be loaded.";
+    lastRenderedQuestion = "";
     return;
   }
 
@@ -259,6 +268,7 @@ searchBtn.addEventListener("click", () => {
 
   if (!matches.length) {
     resultEl.innerHTML = "No close match found.";
+    lastRenderedQuestion = question;
     return;
   }
 
@@ -275,8 +285,15 @@ searchBtn.addEventListener("click", () => {
     )
     .join("");
 
-  copyTopAnswer(matches[0].answer);
-});
+  lastRenderedQuestion = question;
+
+  if (copyAnswer) {
+    copyTopAnswer(matches[0].answer);
+  } else {
+    questionStatusEl.textContent =
+      "Answer found. Click Find Answer to copy it to clipboard.";
+  }
+}
 
 async function copyTopAnswer(answer) {
   try {
@@ -290,18 +307,25 @@ async function copyTopAnswer(answer) {
 
 let typingTimer = null;
 
+questionInput.addEventListener("focus", () => {
+  manualInputActive = true;
+});
+
 questionInput.addEventListener("input", () => {
+  manualInputActive = true;
   clearTimeout(typingTimer);
 
   typingTimer = setTimeout(() => {
     if (questionInput.value.trim()) {
-      searchBtn.click();
+      renderAnswerForQuestion(questionInput.value, { copyAnswer: true });
     }
   }, 250);
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local" || !changes.currentQuestion?.newValue) return;
+  if (manualInputActive) return;
+  if (changes.currentQuestion.newValue === lastRenderedQuestion) return;
 
   setQuestion(changes.currentQuestion.newValue, "Question auto-detected from page.");
 });
